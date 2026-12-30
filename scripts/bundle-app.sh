@@ -122,6 +122,19 @@ cp "$INFO_PLIST" "$BUNDLE/Contents/Info.plist"
 cp "$ICON"       "$BUNDLE/Contents/Resources/Klef.icns"
 cp "$LICENSE_FILE" "$BUNDLE/Contents/Resources/LICENSE"
 
+# Swift 6.4 (Xcode 27) records the deployment target as the SDK version, and
+# macOS then runs Klef with the look and behavior of a macOS 13 app. Put the real
+# SDK version back. Must land before codesign below, it changes the binary.
+# https://github.com/swiftlang/swift-build/issues/1887
+MACHO="$BUNDLE/Contents/MacOS/klef"
+MINOS="$(xcrun vtool -show-build "$MACHO" | awk '$1 == "minos" { print $2 }')"
+SDK="$(xcrun vtool -show-build "$MACHO" | awk '$1 == "sdk" { print $2 }')"
+if [ "$SDK" = "$MINOS" ]; then
+    SDK="$(xcrun --sdk macosx --show-sdk-version)"
+    xcrun vtool -set-build-version macos "$MINOS" "$SDK" -replace \
+                -output "$MACHO" "$MACHO"
+fi
+
 # Stamp the real versions into the bundled copy. PlistBuddy rather than sed so a
 # malformed substitution fails loudly instead of producing an unparseable plist.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" \
@@ -164,5 +177,6 @@ codesign --verify --strict --verbose=2 "$BUNDLE"
 
 echo "Bundle:  $BUNDLE"
 echo "Binary:  $BINARY"
+echo "SDK:     macOS $SDK (runs on macOS $MINOS and later)"
 echo "Version: $MARKETING_VERSION ($BUILD_NUMBER)${BUILD_TAG:+, $BUILD_TAG}"
 echo "To launch: open \"$BUNDLE\""

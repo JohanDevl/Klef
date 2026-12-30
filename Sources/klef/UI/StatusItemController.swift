@@ -206,10 +206,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         headline.isEnabled = false
-        headline.image = NSImage(
+        headline.setVisibleImage(NSImage(
             systemSymbolName: "exclamationmark.triangle.fill",
             accessibilityDescription: nil
-        )
+        ))
 
         let action = NSMenuItem(
             title: "Grant Input Monitoring\u{2026}",
@@ -228,10 +228,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         headline.isEnabled = false
-        headline.image = NSImage(
+        headline.setVisibleImage(NSImage(
             systemSymbolName: "arrow.down.circle.fill",
             accessibilityDescription: nil
-        )
+        ))
 
         // Installing is driven from Settings, where the confirmation and the
         // progress are visible; a menu closes the moment it is clicked. The

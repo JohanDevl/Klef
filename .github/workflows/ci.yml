@@ -17,9 +17,11 @@ permissions:
 jobs:
   build:
     name: Build & bundle
-    # Pinned rather than macos-latest: the deployment target is macOS 13, and a
-    # runner image bump should be a deliberate commit, not a silent CI change.
-    runs-on: macos-15
+    # GitHub's macOS 27 image; there is no macos-27 label. Pinned rather than
+    # macos-latest: the image's default Xcode sets the SDK, and the SDK decides
+    # how the app looks and behaves on recent macOS. A bump should be a
+    # deliberate commit. Keep package.yml on the same image.
+    runs-on: xcode-27
 
     steps:
       - uses: actions/checkout@v7
@@ -53,6 +55,13 @@ jobs:
           # A leftover placeholder means the version stamping silently failed.
           if grep -q '__MARKETING_VERSION__\|__BUILD_NUMBER__\|__BUILD_TAG__\|__BUILD_DATE__' Klef.app/Contents/Info.plist; then
             echo "Info.plist placeholders were not substituted" >&2
+            exit 1
+          fi
+          # A wrong SDK version silently gives the app the look of an older macOS.
+          sdk="$(vtool -show-build Klef.app/Contents/MacOS/klef | awk '$1 == "sdk" { print $2 }')"
+          expected="$(xcrun --sdk macosx --show-sdk-version)"
+          if [ "$sdk" != "$expected" ]; then
+            echo "Klef is marked as built with the macOS $sdk SDK instead of $expected" >&2
             exit 1
           fi
 

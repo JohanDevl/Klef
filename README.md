@@ -197,8 +197,12 @@ download location and tells you to move it first.
 ### Requirements
 
 - macOS 13 (Ventura) or later
-- Xcode 15+ (the Command Line Tools alone are not enough — SwiftUI's macro
+- Xcode 15.3+ (the Command Line Tools alone are not enough — SwiftUI's macro
   plugins ship inside Xcode)
+
+Published builds are made with Xcode 27, which gives Klef the Liquid Glass look
+on macOS 26 (Tahoe) and later. Built with an Xcode older than 26, it works the
+same but keeps the previous look.
 
 ### Build & run
 
