@@ -6,6 +6,10 @@
 # Re-run after every rebuild: the binary's code-sign hash changes, so macOS
 # will re-prompt for Input Monitoring permission (same caveat as the
 # LaunchAgent path in README.md).
+#
+# KLEF_BUILD_TAG (v1.2.3 or nightly-YYYYMMDD-HHMM) is set by the release
+# workflows only. It makes the bundle a published build, one that looks for
+# updates. A local bundle has no tag and never updates itself.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,6 +73,18 @@ MARKETING_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
 # (e.g. a source tarball), which is fine — only the App Store cares.
 BUILD_NUMBER="$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 0)"
 
+# The app compares KlefBuildDate with the date GitHub gives each release, which
+# is the date of the tagged commit.
+BUILD_TAG="${KLEF_BUILD_TAG:-}"
+if [ -n "$BUILD_TAG" ]; then
+    if [ "$BUILD_TAG" != "v$MARKETING_VERSION" ] && \
+       ! [[ "$BUILD_TAG" =~ ^nightly-[0-9]{8}-[0-9]{4}$ ]]; then
+        echo "KLEF_BUILD_TAG=$BUILD_TAG: expected v$MARKETING_VERSION or nightly-YYYYMMDD-HHMM." >&2
+        exit 1
+    fi
+    BUILD_DATE="$(git -C "$REPO_ROOT" log -1 --format=%cI)"
+fi
+
 # Committed artefact — regenerate with scripts/make-icon.sh when the artwork changes.
 ICON="$REPO_ROOT/Resources/Klef.icns"
 if [ ! -f "$ICON" ]; then
@@ -111,6 +127,15 @@ cp "$LICENSE_FILE" "$BUNDLE/Contents/Resources/LICENSE"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" \
                         -c "Set :CFBundleVersion $BUILD_NUMBER" \
                         "$BUNDLE/Contents/Info.plist"
+if [ -n "$BUILD_TAG" ]; then
+    /usr/libexec/PlistBuddy -c "Set :KlefBuildTag $BUILD_TAG" \
+                            -c "Set :KlefBuildDate $BUILD_DATE" \
+                            "$BUNDLE/Contents/Info.plist"
+else
+    /usr/libexec/PlistBuddy -c "Delete :KlefBuildTag" \
+                            -c "Delete :KlefBuildDate" \
+                            "$BUNDLE/Contents/Info.plist"
+fi
 
 # PkgInfo: exactly 8 bytes, no newline
 printf 'APPL????' > "$BUNDLE/Contents/PkgInfo"
@@ -139,5 +164,5 @@ codesign --verify --strict --verbose=2 "$BUNDLE"
 
 echo "Bundle:  $BUNDLE"
 echo "Binary:  $BINARY"
-echo "Version: $MARKETING_VERSION ($BUILD_NUMBER)"
+echo "Version: $MARKETING_VERSION ($BUILD_NUMBER)${BUILD_TAG:+, $BUILD_TAG}"
 echo "To launch: open \"$BUNDLE\""

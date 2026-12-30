@@ -40,6 +40,11 @@ Download the latest `Klef-x.y.z.dmg` from the
 [releases page](https://github.com/JohanDevl/Klef/releases/latest), open it, and
 drag **Klef** to Applications.
 
+To follow development instead, take the newest **nightly** from the
+[list of releases](https://github.com/JohanDevl/Klef/releases). It is built from
+`develop` and may be broken. Either way, later versions install from
+[within Klef](#updates).
+
 ### First launch
 
 Because the build is ad-hoc signed rather than notarized, macOS will refuse to
@@ -89,8 +94,8 @@ the source.
 - **One outbound request on its own, and you can switch it off.** No telemetry,
   no analytics, no crash reporting. The only network call Klef makes without
   being asked is an unauthenticated `GET` to
-  `api.github.com/repos/JohanDevl/Klef/releases/latest`, at most once a day, to
-  see whether a newer release exists — see
+  `api.github.com/repos/JohanDevl/Klef/releases` (`/latest` on the Stable
+  channel), at most every 6 hours, to see whether a newer version exists — see
   [`UpdateChecker`](Sources/klef/Updates/UpdateChecker.swift). It sends no
   request body and no identifiers beyond the IP address and `User-Agent` that
   any HTTP client sends. Turn it off in Settings and Klef makes no network
@@ -153,12 +158,26 @@ Mappings persist across relaunches. Keyboards you have seen before appear in a
 
 ### Updates
 
-Klef checks GitHub once a day for a newer release and, if it finds one, shows it
-in the menu and in Settings. It never downloads or installs anything by itself.
+Klef checks GitHub when it starts and then every 6 hours. When there is a newer
+version, a dot appears on the menu bar icon, and the menu and Settings show it.
+Klef never downloads or installs anything by itself.
 Click **Install Update** in Settings and Klef downloads the release, verifies
 it, replaces itself and reopens; **Release Notes** opens the release page if you
 would rather install by hand. Use **Check for Updates…** in the menu to look
-right away, or turn the daily check off entirely in Settings.
+right away, or turn the automatic check off entirely in Settings.
+
+Settings also has the **update channel**:
+
+| Channel | What you get |
+| ------- | ------------ |
+| **Stable** | The releases, published when the version changes |
+| **Nightly** | A build of `develop` after every push, named `nightly-<date>-<time>` (UTC). May be broken |
+
+Until you choose one, Klef follows the channel of the build you installed. It
+never goes back to an older build: going from Nightly to Stable takes effect with
+the next release. Versions up to 0.4.0 only know the releases, so moving from one
+of them to a nightly takes one download by hand. A copy built from source does
+not update itself.
 
 In-app install needs Klef to live somewhere it can write to — the Applications
 folder, in practice. Klef refuses to update a copy still running from its
@@ -186,6 +205,8 @@ download location and tells you to move it first.
 ```bash
 swift build -c release && ./scripts/bundle-app.sh --force && open Klef.app
 ```
+
+Run the tests with `swift test`.
 
 `bundle-app.sh` assembles `Klef.app`, stamps the version, and ad-hoc signs it.
 Drop `-c release` for a faster debug build.

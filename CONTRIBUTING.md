@@ -2,7 +2,8 @@
 
 ## Branches
 
-- `develop` — integration branch. All work lands here first.
+- `develop` — integration branch. All work lands here first, and every push
+  publishes a [nightly](#nightlies).
 - `main` — release branch. Only ever updated by merging `develop`.
 
 Open feature branches off `develop` and PR back into it. When `develop` is in a
@@ -72,6 +73,20 @@ the plist keys are placeholders substituted at bundle time.
 > with no earlier tags, which is why its changelog sweeps the full history and
 > its compare link points at a `v0.2.0` tag that does not exist.
 
+### Nightlies
+
+Every push to `develop` runs `nightly.yml`, which publishes a DMG of it as a
+GitHub pre-release tagged `nightly-<date>-<time>` (UTC). A new push cancels the
+nightly still being built; a release is never cancelled. A push that only changes
+Markdown files gives no nightly. An old nightly can be deleted, tag included.
+
+`release.yml` and `nightly.yml` build through the same `package.yml`, so a
+nightly also tests the packaging of the next release. It passes the tag to
+`bundle-app.sh` as `KLEF_BUILD_TAG`, which goes into `Info.plist` with the date
+of the commit: that is how Klef knows which published builds are newer. Three
+things are therefore a contract with the versions already installed: the
+`nightly-` prefix, a single `.dmg` per release, and `Klef.app` at its root.
+
 ### Code signing
 
 Releases currently ship ad-hoc signed and unnotarized. The pipeline already
@@ -91,6 +106,7 @@ forks and local builds keep working unchanged.
 ## Building and checking your work
 
 ```bash
+swift test
 swift build -c release
 ./scripts/bundle-app.sh --force
 open Klef.app

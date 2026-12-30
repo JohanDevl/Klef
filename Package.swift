@@ -14,6 +14,11 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("Carbon"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "klefTests",
+            dependencies: ["klef"],
+            path: "Tests/klefTests"
+        ),
     ]
 )

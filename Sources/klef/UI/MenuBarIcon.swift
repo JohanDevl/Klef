@@ -46,4 +46,26 @@ enum MenuBarIcon {
         image.accessibilityDescription = "Klef"
         return image
     }
+
+    /// The same glyph with a dot in its corner: an update is available.
+    static func makeUpdateTemplate() -> NSImage? {
+        guard let glyph = makeTemplate() else { return nil }
+
+        let image = NSImage(size: pointSize, flipped: false) { bounds in
+            glyph.draw(in: bounds)
+
+            let dot = NSRect(x: bounds.maxX - 6, y: bounds.maxY - 6, width: 6, height: 6)
+            NSColor.black.setFill()
+
+            // A clear ring first, so the dot stands apart from the keycap.
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Klef, update available"
+        return image
+    }
 }

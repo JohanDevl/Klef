@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Update-check preferences, manual trigger, and the in-app install.
+/// Update channel, automatic-check preference, manual trigger, and the in-app install.
 ///
 /// The opt-out toggle is deliberate rather than a nicety. Klef asks for Input
 /// Monitoring, so it earns trust by making every outbound request visible and
@@ -16,6 +16,9 @@ struct UpdateCheckView: View {
     /// than `AppState` — the checker reads it before any state object exists.
     @State private var automaticChecks: Bool = UpdateChecker.isEnabled
 
+    /// Mirrors `UpdateChecker.channel`, for the same reason.
+    @State private var channel: UpdateChannel = UpdateChecker.channel
+
     @State private var isConfirmingInstall = false
 
     var body: some View {
@@ -29,7 +32,24 @@ struct UpdateCheckView: View {
             ))
             .toggleStyle(.switch)
             .disabled(state.isInstallingUpdate)
-            .help("Asks GitHub once a day whether a newer release exists. Downloads nothing.")
+            .help("Asks GitHub every 6 hours whether a newer version exists. Downloads nothing.")
+
+            Picker("Update channel", selection: Binding(
+                get: { channel },
+                set: { newValue in
+                    channel = newValue
+                    state.setUpdateChannel(newValue)
+                }
+            )) {
+                ForEach(UpdateChannel.allCases, id: \.self) { channel in
+                    Text(Self.label(for: channel)).tag(channel)
+                }
+            }
+            .disabled(ReleaseBuild.current == nil || !state.updateInstallState.allowsNewInstall)
+
+            Text(Self.explanation(for: channel))
+                .foregroundStyle(.secondary)
+                .font(.caption)
 
             HStack(spacing: 8) {
                 Text(versionLine)
@@ -41,7 +61,11 @@ struct UpdateCheckView: View {
                 Button("Check Now") {
                     state.checkForUpdates(explicit: true)
                 }
-                .disabled(state.isCheckingForUpdate || state.isInstallingUpdate)
+                .disabled(
+                    ReleaseBuild.current == nil
+                        || state.isCheckingForUpdate
+                        || state.isInstallingUpdate
+                )
             }
 
             if let update = state.availableUpdate {
@@ -58,10 +82,26 @@ struct UpdateCheckView: View {
     // MARK: - Subviews
 
     private var versionLine: String {
-        guard let current = AppVersion.current else {
-            return "Running an unbundled build \u{2014} updates unavailable."
+        guard let current = ReleaseBuild.current else {
+            return "Built from source \u{2014} updates unavailable."
         }
-        return "Current version \(current)."
+        return "Current version \(current.displayName)."
+    }
+
+    private static func label(for channel: UpdateChannel) -> String {
+        switch channel {
+        case .stable: return "Stable"
+        case .nightly: return "Nightly"
+        }
+    }
+
+    private static func explanation(for channel: UpdateChannel) -> String {
+        switch channel {
+        case .stable:
+            return "Released versions. Klef never goes back to an older build: coming from a nightly, you move to the next release."
+        case .nightly:
+            return "Every change as soon as it is made. May be broken, and each update needs Input Monitoring granted again."
+        }
     }
 
     private func updateAvailableHint(_ update: AvailableUpdate) -> some View {
@@ -70,7 +110,7 @@ struct UpdateCheckView: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .foregroundStyle(.blue)
 
-                Text("Klef \(update.version.description) is available.")
+                Text("Klef \(update.displayName) is available.")
                     .foregroundStyle(.secondary)
                     .font(.callout)
 
@@ -107,7 +147,7 @@ struct UpdateCheckView: View {
             }
         }
         .alert(
-            "Install Klef \(update.version.description)?",
+            "Install Klef \(update.displayName)?",
             isPresented: $isConfirmingInstall
         ) {
             Button("Install") {
@@ -145,12 +185,12 @@ struct UpdateCheckView: View {
                     .font(.callout)
             }
 
-        case .restartRequired(let version):
+        case .restartRequired(let update):
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
 
-                Text("Klef \(version.description) is installed. Quit Klef and open it again to finish.")
+                Text("Klef \(update.displayName) is installed. Quit Klef and open it again to finish.")
                     .foregroundStyle(.secondary)
                     .font(.callout)
             }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # make-dmg.sh — Package Klef.app into a distributable disk image.
 #
-# Run after scripts/bundle-app.sh. Produces dist/Klef-<version>.dmg containing
+# Run after scripts/bundle-app.sh. Produces dist/Klef-<version>.dmg, or
+# dist/Klef-nightly-<date>-<time>.dmg for a nightly, containing
 # Klef.app next to an /Applications symlink, so the drag-to-install gesture
 # works from the mounted volume.
 #
@@ -55,6 +56,13 @@ fi
 # filename can never disagree with what the app reports about itself.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
     "$APP/Contents/Info.plist")"
+
+# A nightly goes by its tag: it shares its version with the last release.
+BUILD_TAG="$(/usr/libexec/PlistBuddy -c 'Print :KlefBuildTag' \
+    "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [[ "$BUILD_TAG" == nightly-* ]]; then
+    VERSION="$BUILD_TAG"
+fi
 
 mkdir -p "$OUTPUT_DIR"
 DMG="$OUTPUT_DIR/Klef-$VERSION.dmg"
