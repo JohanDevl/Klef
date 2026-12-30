@@ -1,0 +1,82 @@
+name: Nightly
+
+# Every push to develop publishes a DMG of it, to try what the next release will
+# hold: a GitHub pre-release named nightly-<date>-<time> (UTC), as is its tag.
+# That tag doesn't look like a version on purpose, so release-please never takes
+# it for the previous release. Klef offers it to whoever picked the Nightly
+# channel.
+on:
+  push:
+    branches: [develop]
+    # Documentation doesn't change the app, and each update costs its user the
+    # Input Monitoring grant.
+    paths-ignore:
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+# Only the newest commit matters: a push cancels the nightly still being built.
+# release.yml does the opposite, a release is never cancelled.
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  tag:
+    name: Name the build
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        run: echo "tag=nightly-$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+  dmg:
+    name: Package
+    needs: tag
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ github.sha }}
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
+
+  publish:
+    name: Publish pre-release
+    needs: [tag, dmg]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The notes list the commits since the last release.
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: klef-dmg
+          path: dist
+
+      - name: Write the release notes
+        run: |
+          previous="$(git for-each-ref --count=1 --sort=-creatordate \
+            --format='%(refname:short)' 'refs/tags/v*')"
+          {
+            echo "A build of \`develop\` at $GITHUB_SHA, to try what the next release will hold."
+            echo "It may be broken: the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest) is the stable one."
+            echo
+            echo "## Changes${previous:+ since $previous}"
+            echo
+            git log --no-merges --pretty='- %s' "${previous:+$previous..}$GITHUB_SHA"
+          } > "$RUNNER_TEMP/notes.md"
+
+      # Creates the tag on the pushed commit. The release only becomes public
+      # once its files are uploaded, so Klef never sees half of one.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/* --prerelease \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

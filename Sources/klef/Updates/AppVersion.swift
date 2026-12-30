@@ -3,8 +3,10 @@ import Foundation
 /// A dot-separated release version, ordered by comparing components numerically.
 ///
 /// This type exists so the obvious mistake can't be made at a call site: string
-/// comparison sorts `"0.10.0"` *before* `"0.9.0"`, which would silently stop
-/// offering updates the moment the minor version reaches double digits.
+/// comparison sorts `"0.10.0"` *before* `"0.9.0"`, and macOS 9 after 13.
+///
+/// It does not decide which update is newer: nightlies share the version of
+/// the release before them. `ReleaseBuild` does that.
 struct AppVersion: Comparable, CustomStringConvertible {
 
     /// Numeric components, most significant first. `1.2.3` → `[1, 2, 3]`.
@@ -13,13 +15,8 @@ struct AppVersion: Comparable, CustomStringConvertible {
     /// Normalised text form, without any leading `v`.
     let description: String
 
-    /// Parses `1.2.3`, tolerating a leading `v` — release-please tags releases
-    /// as `v0.3.0` while `CFBundleShortVersionString` holds a bare `0.3.0`, and
-    /// both feed into this initialiser.
-    ///
-    /// Any suffix past the numeric core (`-beta.1`, `+build.7`) is dropped:
-    /// Klef cuts releases without pre-release identifiers, so ordering within a
-    /// pre-release series is not something this needs to model.
+    /// Parses `1.2.3`, tolerating a leading `v`. Any suffix past the numeric
+    /// core (`-beta.1`, `+build.7`) is dropped.
     init?(_ raw: String) {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.first == "v" || text.first == "V" {
@@ -44,8 +41,7 @@ struct AppVersion: Comparable, CustomStringConvertible {
     /// The running app's version, read from the bundle.
     ///
     /// `nil` when Klef runs as a bare binary out of `.build/` rather than from
-    /// `Klef.app` — there is no Info.plist to read. Callers treat that as
-    /// "can't compare", which correctly disables update checks for dev builds.
+    /// `Klef.app` — there is no Info.plist to read.
     static var current: AppVersion? {
         guard let raw = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else {
             return nil

@@ -1,13 +1,15 @@
 import Foundation
 
-/// A release on GitHub that is newer than the running build.
+/// A published build that is newer than the running one.
 struct AvailableUpdate: Equatable {
-    let version: AppVersion
+    let tag: String
     let releaseURL: URL
 
     /// The release's disk image, when Klef can install it in place. `nil`
     /// leaves the release page as the only route — see `InstallerAsset`.
     let installer: InstallerAsset?
+
+    var displayName: String { ReleaseBuild.displayName(for: tag) }
 }
 
 /// A release's disk image, and what the download has to match before
@@ -19,7 +21,8 @@ struct InstallerAsset: Equatable {
     let sha256: String
 }
 
-/// Asks the GitHub Releases API whether a newer version has been published.
+/// Asks the GitHub Releases API whether a newer build has been published on
+/// the user's channel.
 ///
 /// Deliberately *only* a notifier: it reports what exists and never acts on
 /// it. Installing is a separate step — `UpdateInstaller`, run when the user
@@ -38,16 +41,21 @@ enum UpdateChecker {
 
     static let repository = "JohanDevl/Klef"
 
-    /// `/releases/latest` skips drafts and pre-releases, which matches the
-    /// `draft: false` / `prerelease: false` release-please config.
-    private static let endpoint = URL(
-        string: "https://api.github.com/repos/\(repository)/releases/latest"
-    )!
+    /// `/releases/latest` skips pre-releases, which is what nightlies are. They
+    /// would push the last stable release far down the list, so each channel
+    /// asks for its own.
+    private static func endpoint(for channel: UpdateChannel) -> URL {
+        let query: String
+        switch channel {
+        case .stable: query = "releases/latest"
+        case .nightly: query = "releases?per_page=30"
+        }
+        return URL(string: "https://api.github.com/repos/\(repository)/\(query)")!
+    }
 
-    /// Klef's release cadence is hand-cut, so a daily check is already generous.
-    /// The unauthenticated GitHub API is rate-limited per IP; anything tighter
-    /// would be rude for no benefit.
-    private static let checkInterval: TimeInterval = 24 * 60 * 60
+    /// Often enough to follow nightlies, and four requests a day is nothing to
+    /// the unauthenticated GitHub API, which allows sixty an hour per IP.
+    private static let checkInterval: TimeInterval = 6 * 60 * 60
 
     /// Sent with every request Klef makes; GitHub rejects API calls without
     /// one. Carries the version and nothing else.
@@ -56,20 +64,21 @@ enum UpdateChecker {
     }
 
     private static let enabledKey = "klef.updateCheck.enabled"
+    private static let channelKey = "klef.updateCheck.channel"
     private static let lastCheckKey = "klef.updateCheck.lastCheckAt"
 
     // MARK: - Errors
 
     enum CheckError: LocalizedError {
-        case notBundled
+        case notPublished
         case rateLimited
         case http(Int)
         case malformedResponse
 
         var errorDescription: String? {
             switch self {
-            case .notBundled:
-                return "Update checks need Klef to run from Klef.app."
+            case .notPublished:
+                return "This copy of Klef was built from source: it doesn't update itself."
             case .rateLimited:
                 return "GitHub rate limit reached. Try again later."
             case .http(let code):
@@ -94,6 +103,19 @@ enum UpdateChecker {
         }
     }
 
+    /// Until the user picks one, the channel of the running build: whoever
+    /// installs a nightly by hand wants the next one, not the next release.
+    static var channel: UpdateChannel {
+        get {
+            UserDefaults.standard.string(forKey: channelKey).flatMap(UpdateChannel.init)
+                ?? ReleaseBuild.current?.channel
+                ?? .stable
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: channelKey)
+        }
+    }
+
     static var lastCheckedAt: Date? {
         UserDefaults.standard.object(forKey: lastCheckKey) as? Date
     }
@@ -101,9 +123,9 @@ enum UpdateChecker {
     // MARK: - Checking
 
     /// Runs a check only if enabled and the interval has elapsed. Used on
-    /// launch; silently does nothing otherwise.
+    /// launch and by the hourly timer; silently does nothing otherwise.
     static func checkIfDue(completion: @escaping (Result<AvailableUpdate?, Error>) -> Void) {
-        guard isEnabled else { return }
+        guard isEnabled, ReleaseBuild.current != nil else { return }
         if let last = lastCheckedAt, Date().timeIntervalSince(last) < checkInterval {
             return
         }
@@ -116,12 +138,13 @@ enum UpdateChecker {
     /// A `nil` success value means "checked, nothing newer" — distinct from a
     /// failure, so the UI can tell "you're up to date" from "the check broke".
     static func check(completion: @escaping (Result<AvailableUpdate?, Error>) -> Void) {
-        guard let current = AppVersion.current else {
-            deliver(.failure(CheckError.notBundled), to: completion)
+        guard let current = ReleaseBuild.current else {
+            deliver(.failure(CheckError.notPublished), to: completion)
             return
         }
 
-        var request = URLRequest(url: endpoint)
+        let channel = Self.channel
+        var request = URLRequest(url: endpoint(for: channel))
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
@@ -129,12 +152,14 @@ enum UpdateChecker {
         request.cachePolicy = .reloadIgnoringLocalCacheData
 
         let task = session.dataTask(with: request) { data, response, error in
-            UserDefaults.standard.set(Date(), forKey: lastCheckKey)
-
             if let error {
                 deliver(.failure(error), to: completion)
                 return
             }
+
+            // Only once GitHub has answered: at login the network is often not
+            // up yet, and that must not cost the next six hours of checks.
+            UserDefaults.standard.set(Date(), forKey: lastCheckKey)
 
             guard let http = response as? HTTPURLResponse else {
                 deliver(.failure(CheckError.malformedResponse), to: completion)
@@ -157,31 +182,55 @@ enum UpdateChecker {
                 return
             }
 
-            guard
-                let data,
-                let payload = try? JSONDecoder().decode(LatestRelease.self, from: data),
-                let latest = AppVersion(payload.tagName),
-                let url = URL(string: payload.htmlURL)
-            else {
+            do {
+                let update = try newestUpdate(in: data ?? Data(), on: channel, after: current)
+                let outcome = update.map { "\($0.displayName) available" } ?? "nothing newer"
+                Log.info("update check (\(channel.rawValue)): \(outcome), running \(current.displayName)")
+                deliver(.success(update), to: completion)
+            } catch {
                 deliver(.failure(CheckError.malformedResponse), to: completion)
-                return
             }
-
-            guard latest > current else {
-                Log.info("update check: \(latest) is not newer than \(current)")
-                deliver(.success(nil), to: completion)
-                return
-            }
-
-            Log.info("update check: \(latest) available (running \(current))")
-            let update = AvailableUpdate(
-                version: latest,
-                releaseURL: url,
-                installer: installerAsset(in: payload.assets)
-            )
-            deliver(.success(update), to: completion)
         }
         task.resume()
+    }
+
+    /// Picks the build to offer out of GitHub's answer for `channel`.
+    ///
+    /// Newer means a later commit, whichever channel the running build came
+    /// from, so switching channels never goes backwards: from a nightly, Stable
+    /// resumes with the next release. `created_at` is the date of the tagged
+    /// commit, but GitHub has been seen to give a release a later one, hence
+    /// the tag check — without it the running build could be offered forever.
+    static func newestUpdate(
+        in response: Data,
+        on channel: UpdateChannel,
+        after running: ReleaseBuild
+    ) throws -> AvailableUpdate? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        let releases: [Release]
+        switch channel {
+        case .stable:
+            releases = [try decoder.decode(Release.self, from: response)]
+        case .nightly:
+            releases = try decoder.decode([Release].self, from: response)
+                .filter { $0.prerelease && $0.tagName.hasPrefix(ReleaseBuild.nightlyTagPrefix) }
+        }
+
+        return releases
+            .filter { $0.tagName != running.tag && $0.createdAt > running.committedAt }
+            // release-please publishes a release about a minute before its disk
+            // image is attached. Until then there is nothing to install.
+            .filter { !$0.diskImages.isEmpty }
+            .max { $0.createdAt < $1.createdAt }
+            .map { release in
+                AvailableUpdate(
+                    tag: release.tagName,
+                    releaseURL: release.htmlURL,
+                    installer: installerAsset(in: release)
+                )
+            }
     }
 
     // MARK: - Session
@@ -207,12 +256,11 @@ enum UpdateChecker {
     /// swapped in for the running app: exactly one `.dmg`, served from this
     /// repository's own release downloads over HTTPS, with a SHA-256 digest to
     /// hold the download to. Anything less falls back to the release page.
-    private static func installerAsset(in assets: [LatestRelease.Asset]) -> InstallerAsset? {
-        let images = assets.filter { $0.name?.hasSuffix(".dmg") == true }
+    private static func installerAsset(in release: Release) -> InstallerAsset? {
         let digestPrefix = "sha256:"
         guard
-            images.count == 1,
-            let image = images.first,
+            release.diskImages.count == 1,
+            let image = release.diskImages.first,
             let size = image.size,
             let digest = image.digest,
             digest.hasPrefix(digestPrefix),
@@ -238,24 +286,34 @@ enum UpdateChecker {
     }
 
     /// Only the fields Klef uses; every other key in the payload is ignored.
-    private struct LatestRelease: Decodable {
+    private struct Release: Decodable {
         let tagName: String
-        let htmlURL: String
+        let htmlURL: URL
+        let prerelease: Bool
+        let createdAt: Date
         let assets: [Asset]
+
+        var diskImages: [Asset] {
+            assets.filter { $0.name?.hasSuffix(".dmg") == true }
+        }
 
         enum CodingKeys: String, CodingKey {
             case tagName = "tag_name"
             case htmlURL = "html_url"
+            case prerelease
+            case createdAt = "created_at"
             case assets
         }
 
-        /// The assets only matter to the in-app install. However odd they
-        /// look, they must never cost the user the notification itself, so
-        /// they decode leniently and `installerAsset` does the judging.
+        /// An asset with odd or missing details must not cost the user the
+        /// notification itself, so assets decode leniently and
+        /// `installerAsset` does the judging.
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             tagName = try container.decode(String.self, forKey: .tagName)
-            htmlURL = try container.decode(String.self, forKey: .htmlURL)
+            htmlURL = try container.decode(URL.self, forKey: .htmlURL)
+            prerelease = try container.decode(Bool.self, forKey: .prerelease)
+            createdAt = try container.decode(Date.self, forKey: .createdAt)
             assets = (try? container.decode([Asset].self, forKey: .assets)) ?? []
         }
 

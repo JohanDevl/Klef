@@ -39,6 +39,9 @@ jobs:
       - name: Build (release)
         run: swift build -c release
 
+      - name: Test
+        run: swift test
+
       - name: Bundle Klef.app
         run: ./scripts/bundle-app.sh --force
 
@@ -48,7 +51,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Klef.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Klef.app/Contents/Info.plist
           # A leftover placeholder means the version stamping silently failed.
-          if grep -q '__MARKETING_VERSION__\|__BUILD_NUMBER__' Klef.app/Contents/Info.plist; then
+          if grep -q '__MARKETING_VERSION__\|__BUILD_NUMBER__\|__BUILD_TAG__\|__BUILD_DATE__' Klef.app/Contents/Info.plist; then
             echo "Info.plist placeholders were not substituted" >&2
             exit 1
           fi

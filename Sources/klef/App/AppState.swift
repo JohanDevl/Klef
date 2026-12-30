@@ -22,7 +22,7 @@ final class AppState: ObservableObject {
         case failed(String)
         /// The new version is on disk but could not be started; this process
         /// is still the old one.
-        case restartRequired(AppVersion)
+        case restartRequired(AvailableUpdate)
 
         /// A second install on top of one that is running, or one that is
         /// already on disk waiting for a restart, has nothing left to do.
@@ -54,7 +54,7 @@ final class AppState: ObservableObject {
     /// the UI can surface a Retry button to call back into `AppDelegate`.
     @Published private(set) var hidIsRunning: Bool = false
 
-    /// A published release newer than the running build, or `nil` when up to
+    /// A published build newer than the running one, or `nil` when up to
     /// date or not yet checked.
     @Published private(set) var availableUpdate: AvailableUpdate?
 
@@ -82,6 +82,10 @@ final class AppState: ObservableObject {
     // MARK: - Private state
 
     private let store: MappingsStore
+
+    /// Identifies the update check whose answer still matters. Bumped when a
+    /// new check starts, and when something makes a pending answer obsolete.
+    private var currentCheck = 0
 
     // MARK: - Init
 
@@ -172,12 +176,12 @@ final class AppState: ObservableObject {
 
     // MARK: - Update checks
 
-    /// Asks GitHub whether a newer release exists.
+    /// Asks GitHub whether a newer build exists.
     ///
     /// - Parameter explicit: `true` when the user asked (menu / Settings
     ///   button), which surfaces the outcome — including "you're up to date"
-    ///   and failures — via `updateCheckMessage`. `false` is the silent launch
-    ///   check, which only ever populates `availableUpdate`.
+    ///   and failures — via `updateCheckMessage`. `false` is the silent
+    ///   periodic check, which only ever populates `availableUpdate`.
     func checkForUpdates(explicit: Bool) {
         dispatchPrecondition(condition: .onQueue(.main))
         // An install owns `availableUpdate` while it runs; a check landing in
@@ -190,14 +194,16 @@ final class AppState: ObservableObject {
             updateCheckMessage = nil
         }
 
+        currentCheck += 1
+        let thisCheck = currentCheck
         let handler: (Result<AvailableUpdate?, Error>) -> Void = { [weak self] result in
-            guard let self else { return }
+            guard let self, thisCheck == self.currentCheck else { return }
             self.isCheckingForUpdate = false
             switch result {
             case .success(let update):
                 self.availableUpdate = update
                 if explicit {
-                    self.updateCheckMessage = update.map { "Klef \($0.version) is available." }
+                    self.updateCheckMessage = update.map { "Klef \($0.displayName) is available." }
                         ?? "Klef is up to date."
                 }
             case .failure(let error):
@@ -213,6 +219,12 @@ final class AppState: ObservableObject {
         } else {
             UpdateChecker.checkIfDue(completion: handler)
         }
+    }
+
+    /// Forgets the answer of a check still in flight.
+    private func abandonCheck() {
+        currentCheck += 1
+        isCheckingForUpdate = false
     }
 
     // MARK: - Update install
@@ -243,12 +255,12 @@ final class AppState: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         guard let confirmed = availableUpdate, updateInstallState.allowsNewInstall else { return }
 
+        abandonCheck()
         updateInstallState = .working(.downloading)
 
-        // Klef only checks at launch and can then sit in the menu bar for
-        // weeks, so what `availableUpdate` describes may be stale: the image
-        // re-uploaded (new checksum) or a newer release out. Ask again, and
-        // only go ahead with exactly the version the user said yes to.
+        // What `availableUpdate` describes may be hours old: the image
+        // re-uploaded (new checksum) or a newer build out. Ask again, and
+        // only go ahead with exactly the build the user said yes to.
         UpdateChecker.check { [weak self] result in
             guard let self else { return }
             switch result {
@@ -263,9 +275,9 @@ final class AppState: ObservableObject {
 
             case .success(let fresh?):
                 self.availableUpdate = fresh
-                guard fresh.version == confirmed.version else {
+                guard fresh.tag == confirmed.tag else {
                     self.failInstall(
-                        "Klef \(fresh.version) has been published since. Review it, then click Install Update again."
+                        "Klef \(fresh.displayName) has been published since. Review it, then click Install Update again."
                     )
                     return
                 }
@@ -287,8 +299,8 @@ final class AppState: ObservableObject {
                     // Leaves `.working` first, or `AppDelegate` would refuse
                     // the very termination the relaunch ends with.
                     self.updateInstallState = .idle
-                    UpdateInstaller.relaunch(afterInstalling: update.version) { [weak self] _ in
-                        self?.updateInstallState = .restartRequired(update.version)
+                    UpdateInstaller.relaunch(afterInstalling: update) { [weak self] _ in
+                        self?.updateInstallState = .restartRequired(update)
                     }
                 case .failure(let error):
                     self.failInstall(error.localizedDescription)
@@ -302,13 +314,30 @@ final class AppState: ObservableObject {
         updateInstallState = .failed(reason)
     }
 
-    /// Turns the automatic daily check on or off. Clears any pending banner on
+    /// Switches between stable releases and nightlies, and looks at what the
+    /// new channel has — unless automatic checks are off, in which case Klef
+    /// makes no request the user didn't ask for.
+    func setUpdateChannel(_ channel: UpdateChannel) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard updateInstallState.allowsNewInstall else { return }
+        UpdateChecker.channel = channel
+        abandonCheck()
+        availableUpdate = nil
+        updateCheckMessage = nil
+        updateInstallState = .idle
+        if UpdateChecker.isEnabled {
+            checkForUpdates(explicit: true)
+        }
+    }
+
+    /// Turns the automatic periodic check on or off. Clears any pending banner on
     /// the way out so disabling the feature also removes its UI.
     func setUpdateChecksEnabled(_ enabled: Bool) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !isInstallingUpdate else { return }
         UpdateChecker.isEnabled = enabled
         if !enabled {
+            abandonCheck()
             availableUpdate = nil
             updateCheckMessage = nil
         }

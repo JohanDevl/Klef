@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Owns the `NSStatusItem`, builds the menu, and routes actions.
 ///
@@ -6,13 +7,15 @@ import AppKit
 /// Also conforms to `NSMenuDelegate`: the keyboard list is rebuilt from the
 /// current `AppState` snapshot every time the user opens the menu (same model
 /// as the system Bluetooth / Wi-Fi menus). This avoids any Combine plumbing to
-/// keep the menu in lockstep with `@Published` mutations.
+/// keep the menu in lockstep with `@Published` mutations. Only the icon follows
+/// `availableUpdate` live, since nobody opens the menu to look for an update.
 final class StatusItemController: NSObject, NSMenuDelegate {
 
     // MARK: - Types
 
     enum IconVariant {
         case normal
+        case updateAvailable
         case warning
     }
 
@@ -22,6 +25,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let appState: AppState
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
+    private var updateObserver: AnyCancellable?
 
     // MARK: - Init
 
@@ -36,6 +40,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         configure()
+
+        // `@Published` fires before the value is stored; the hop to the main
+        // queue lets `refreshIcon` read the new one.
+        updateObserver = appState.$availableUpdate
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshIcon() }
     }
 
     // MARK: - Public API
@@ -48,10 +58,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// silently revokes it*. An unchanged icon would leave the user with an app
     /// that looks healthy and has quietly stopped working.
     ///
-    /// Called on launch, after every HID start attempt, and whenever the menu
-    /// opens.
+    /// Called on launch, after every HID start attempt, when an update turns
+    /// up, and whenever the menu opens.
     func refreshIcon() {
-        setIcon(appState.permissionStatus == .granted ? .normal : .warning)
+        if appState.permissionStatus != .granted {
+            setIcon(.warning)
+        } else if appState.availableUpdate != nil {
+            setIcon(.updateAvailable)
+        } else {
+            setIcon(.normal)
+        }
     }
 
     /// Swaps the menu-bar icon.
@@ -71,6 +87,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             image = MenuBarIcon.makeTemplate() ?? symbolImage("keyboard")
             toolTip = "Klef"
             fallbackTitle = "Klef"
+        case .updateAvailable:
+            image = MenuBarIcon.makeUpdateTemplate() ?? symbolImage("arrow.down.circle")
+            toolTip = "Klef — update available"
+            fallbackTitle = "Klef ↓"
         case .warning:
             // `keyboard.badge.exclamationmark` is NOT a real SF Symbol — it
             // returns nil. Verified, not assumed. `exclamationmark.triangle.fill`
@@ -203,7 +223,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func updateBannerItems(for update: AvailableUpdate) -> [NSMenuItem] {
         let headline = NSMenuItem(
-            title: "Klef \(update.version) is available",
+            title: "Klef \(update.displayName) is available",
             action: nil,
             keyEquivalent: ""
         )

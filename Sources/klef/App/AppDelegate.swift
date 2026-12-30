@@ -60,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Log version + permission guidance (reuses V0.2 logic). The version is
         // read from the bundle rather than hardcoded — bundle-app.sh stamps it
         // from version.txt, so a literal here would drift every release.
-        Log.info("Klef \(AppVersion.current?.description ?? "(unbundled build)")")
+        let version = AppVersion.current?.description ?? "(unbundled build)"
+        Log.info("Klef \(version), \(ReleaseBuild.current?.tag ?? "built from source")")
         InputMonitoring.printGuidance(for: appState.permissionStatus)
 
         // Engine
@@ -127,15 +128,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // to decode. `hidIsRunning` is checked as well because a stale TCC
         // entry can still read as granted while the HID manager fails to open.
         if let installed = UpdateInstaller.consumeInstalledVersion(),
-           installed == AppVersion.current,
+           installed == ReleaseBuild.current?.displayName,
            appState.permissionStatus != .granted || !appState.hidIsRunning {
             settingsWindowController.show()
             InputMonitoring.openSystemSettingsDeeplink()
         }
 
         // Silent, rate-limit-friendly: no-ops unless the user left checks
-        // enabled and a day has passed. Result lands in the status menu.
+        // enabled and the last one is old enough. The result shows on the
+        // status item. Klef stays open for weeks, so launch alone isn't enough;
+        // asking hourly whether a check is due also catches up after sleep.
         appState.checkForUpdates(explicit: false)
+        let timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            self?.appState.checkForUpdates(explicit: false)
+        }
+        timer.tolerance = 10 * 60
     }
 
     /// Holds off Quit — and logout — for the second or two in which an update

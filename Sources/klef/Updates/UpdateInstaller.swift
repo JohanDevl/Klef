@@ -13,7 +13,7 @@ import Foundation
 /// 1. refuse up front if the app's location can't be replaced;
 /// 2. download, then hold the file to the size and SHA-256 GitHub published;
 /// 3. mount it read-only and copy the app next to the installed one;
-/// 4. check the copy is the expected Klef, at the expected version, with an
+/// 4. check the copy is the expected Klef, the expected build, with an
 ///    intact signature, and able to run on this Mac;
 /// 5. only then exchange the two bundles and send the old one to the Trash.
 ///
@@ -164,12 +164,12 @@ enum UpdateInstaller {
                     report(.installing)
                     try installApp(
                         from: image,
-                        expecting: update.version,
+                        expecting: update,
                         replacing: target,
                         workDirectory: workDirectory
                     )
 
-                    Log.info("update: installed \(update.version) at \(target.path)")
+                    Log.info("update: installed \(update.displayName) at \(target.path)")
                     finish(.success(()))
                 } catch {
                     finish(.failure(error))
@@ -183,15 +183,15 @@ enum UpdateInstaller {
 
     /// Starts the newly installed version and quits this one.
     ///
-    /// Records the version first so the next launch knows it follows an update
+    /// Records the build first so the next launch knows it follows an update
     /// — see `consumeInstalledVersion`. If the new instance can't be started
     /// this process keeps running and `onFailure` is called on the main queue:
     /// an old Klef that says "quit and reopen me" beats no Klef at all.
     static func relaunch(
-        afterInstalling version: AppVersion,
+        afterInstalling update: AvailableUpdate,
         onFailure: @escaping (Error) -> Void
     ) {
-        UserDefaults.standard.set(version.description, forKey: installedVersionKey)
+        UserDefaults.standard.set(update.displayName, forKey: installedVersionKey)
 
         // As far as LaunchServices knows, this path is the instance already
         // running; without a forced new instance it would only bring that one
@@ -214,13 +214,13 @@ enum UpdateInstaller {
         }
     }
 
-    /// The version an in-app update just installed, if this launch follows
+    /// The name of the build an in-app update just installed, if this launch follows
     /// one. Reads once: the marker is cleared so later launches see `nil`.
-    static func consumeInstalledVersion() -> AppVersion? {
+    static func consumeInstalledVersion() -> String? {
         let defaults = UserDefaults.standard
         guard let raw = defaults.string(forKey: installedVersionKey) else { return nil }
         defaults.removeObject(forKey: installedVersionKey)
-        return AppVersion(raw)
+        return raw
     }
 
     /// Removes hidden bundles an interrupted install left beside the app.
@@ -296,7 +296,7 @@ enum UpdateInstaller {
 
     private static func installApp(
         from image: URL,
-        expecting version: AppVersion,
+        expecting update: AvailableUpdate,
         replacing target: URL,
         workDirectory: URL
     ) throws {
@@ -328,7 +328,7 @@ enum UpdateInstaller {
         defer { try? fileManager.removeItem(at: staged) }
         try fileManager.copyItem(at: source, to: staged)
 
-        try validate(staged, expecting: version, replacing: target)
+        try validate(staged, expecting: update, replacing: target)
 
         let previous = try exchange(staged, with: target)
 
@@ -346,7 +346,7 @@ enum UpdateInstaller {
     /// this Mac can run, before it is allowed anywhere near the installed one.
     private static func validate(
         _ staged: URL,
-        expecting version: AppVersion,
+        expecting update: AvailableUpdate,
         replacing target: URL
     ) throws {
         guard let bundle = Bundle(url: staged) else {
@@ -360,11 +360,9 @@ enum UpdateInstaller {
             throw InstallError.unexpectedContents("it holds a different app.")
         }
 
-        guard
-            let raw = bundle.infoDictionary?["CFBundleShortVersionString"] as? String,
-            AppVersion(raw) == version
-        else {
-            throw InstallError.unexpectedContents("its version isn't \(version).")
+        // The tag, not the version: nightlies all carry the same one.
+        guard ReleaseBuild(bundle: bundle)?.tag == update.tag else {
+            throw InstallError.unexpectedContents("it isn't \(update.displayName).")
         }
 
         // Swapping in a build that can't launch here would trade a working
