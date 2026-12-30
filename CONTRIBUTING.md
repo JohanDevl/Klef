@@ -112,10 +112,17 @@ swift build -c release
 open Klef.app
 ```
 
-CI runs exactly this on `macos-15`, plus the DMG step, for every push and PR to
+CI runs exactly this on `xcode-27`, plus the DMG step, for every push and PR to
 `main` and `develop`.
 
-Xcode 15+ is required; the Command Line Tools alone lack SwiftUI's macro plugins
+`xcode-27` is GitHub's macOS 27 image; there is no `macos-27` label. The image is
+set in both `ci.yml` and `package.yml`; change them together. Its default Xcode
+decides which macOS SDK Klef is built with, and macOS changes an app's look and
+some of its behavior based on that SDK. After a bump, check the Settings window
+and the menu on a recent macOS. The deployment target stays macOS 13 whatever the
+image.
+
+Xcode 15.3+ is required; the Command Line Tools alone lack SwiftUI's macro plugins
 and the build fails with a misleading "external macro implementation could not
 be found" error.
 

@@ -17,9 +17,11 @@ permissions:
 jobs:
   build:
     name: Build & bundle
-    # Pinned rather than macos-latest: the deployment target is macOS 13, and a
-    # runner image bump should be a deliberate commit, not a silent CI change.
-    runs-on: macos-15
+    # GitHub's macOS 27 image; there is no macos-27 label. Pinned rather than
+    # macos-latest: the image's default Xcode sets the SDK, and the SDK decides
+    # how the app looks and behaves on recent macOS. A bump should be a
+    # deliberate commit. Keep package.yml on the same image.
+    runs-on: xcode-27
 
     steps:
       - uses: actions/checkout@v7
