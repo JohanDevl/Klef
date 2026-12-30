@@ -57,6 +57,13 @@ jobs:
             echo "Info.plist placeholders were not substituted" >&2
             exit 1
           fi
+          # A wrong SDK version silently gives the app the look of an older macOS.
+          sdk="$(vtool -show-build Klef.app/Contents/MacOS/klef | awk '$1 == "sdk" { print $2 }')"
+          expected="$(xcrun --sdk macosx --show-sdk-version)"
+          if [ "$sdk" != "$expected" ]; then
+            echo "Klef is marked as built with the macOS $sdk SDK instead of $expected" >&2
+            exit 1
+          fi
 
       - name: Build DMG
         run: ./scripts/make-dmg.sh
