@@ -22,7 +22,7 @@ jobs:
     runs-on: macos-15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # bundle-app.sh derives CFBundleVersion from `git rev-list --count`,
           # which needs real history rather than a depth-1 clone.
@@ -57,7 +57,7 @@ jobs:
         run: ./scripts/make-dmg.sh
 
       - name: Upload DMG artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Klef-dmg-${{ github.sha }}
           path: dist/*.dmg
