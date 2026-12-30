@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/JohanDevl/Klef/compare/v0.4.0...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **updates:** add stable and nightly update channels ([a3b8cf0](https://github.com/JohanDevl/Klef/commit/a3b8cf0c16ce52e86e28898605d73d41ba9bdc0c))
+
 ## [0.4.0](https://github.com/JohanDevl/Klef/compare/v0.3.0...v0.4.0) (2026-10-11)
 
 
