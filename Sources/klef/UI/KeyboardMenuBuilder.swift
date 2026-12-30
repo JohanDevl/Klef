@@ -63,7 +63,7 @@ enum KeyboardMenuBuilder {
     ) -> NSMenuItem {
         let item = NSMenuItem()
         item.title = entry.displayLabel
-        item.image = transportImage(for: entry.lastSeenTransport)
+        item.setVisibleImage(transportImage(for: entry.lastSeenTransport))
         item.submenu = makeSubmenu(
             entry: entry,
             sources: sources,
