@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.1](https://github.com/JohanDevl/Klef/compare/v0.5.0...v0.5.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **menu:** keep the menu icons visible on macOS 27 ([e4cce27](https://github.com/JohanDevl/Klef/commit/e4cce27f7e6251ed98d3e323f11fb751f74c056f))
+
+
+### Build & Packaging
+
+* build with Xcode 27 on the xcode-27 runner ([bbc9003](https://github.com/JohanDevl/Klef/commit/bbc900313e545bc9457b00f06a078c992b8b5a9b))
+* mark Klef.app with the SDK it was built with ([12e4857](https://github.com/JohanDevl/Klef/commit/12e48576e5667fa89fa7a2944f2a2a2e429326fb))
+
 ## [0.5.0](https://github.com/JohanDevl/Klef/compare/v0.4.0...v0.5.0) (2026-12-30)
 
 
